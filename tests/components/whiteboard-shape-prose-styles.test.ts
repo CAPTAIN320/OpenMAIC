@@ -73,7 +73,7 @@ describe('whiteboard shape label styles', () => {
   it('falls back to the default slide text without a theme', () => {
     scene.content = { type: 'slide', canvas: { id: 'slide-1' } };
     expect(render()).toMatch(
-      /class="slide-element"[^>]*style="[^"]*color:#333333;font-family:Microsoft YaHei/,
+      /class="slide-element"[^>]*style="[^"]*color:#333333;font-family:Open Sans/,
     );
   });
 });

@@ -36,7 +36,7 @@ export * from './svg-path-parser.js';
 export { inlineMathSource, proseToPlainText, decodeHtmlEntities } from './pptx-rich-text.js';
 
 const DEFAULT_FONT_SIZE = 16;
-const DEFAULT_FONT_FAMILY = 'Microsoft YaHei';
+const DEFAULT_FONT_FAMILY = 'Open Sans';
 
 // ── Color formatting ──
 
