@@ -10,13 +10,13 @@ import type { LearningView } from '@/lib/pbl/v3/types';
 const targets: Record<OnboardingStep, string> = {
   progress: '[data-pbl-tour="task"]',
   discussion: '[data-pbl-tour="conversation"]',
-  code: '[data-testid="pbl-ide"], [data-pbl-tour="workspace-toggle"]',
+  code: '[data-testid="pbl-ide"], [data-pbl-tour-legacy="workspace-toggle"]',
   application: '[data-testid="pbl-application-panel"], [data-testid="pbl-application-open"]',
   replay: '[data-pbl-tour="replay"]',
 };
 
 // The initial overview is a plain reading pane, before the chat viewport mounts.
-const readingViewport = '.pbl-conversation-scroll, [data-testid="pbl-project-start"]';
+const readingViewport = '.pbl-conversation-scroll, .pbl-overview-scroll';
 
 type Box = { x: number; y: number; width: number; height: number };
 type Layout = {

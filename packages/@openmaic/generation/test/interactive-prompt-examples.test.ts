@@ -7,6 +7,36 @@ function javascriptExamples(path: string): string[] {
   return [...markdown.matchAll(/```javascript\n([\s\S]*?)```/g)].map((match) => match[1]!);
 }
 
+it.each(['code', 'diagram', 'game', 'simulation'])(
+  'installs the %s animation styles once alongside a page-level style binding',
+  (widget) => {
+    const listener = javascriptExamples(`../templates/${widget}-content/system.md`).find((source) =>
+      source.includes("addEventListener('message'"),
+    );
+    expect(listener).toBeDefined();
+
+    const styles: Array<{ tag: string; id: string; textContent: string }> = [];
+    const context = createContext({
+      window: { addEventListener: vi.fn() },
+      document: {
+        getElementById: (id: string) => styles.find((element) => element.id === id) ?? null,
+        createElement: (tag: string) => ({ tag }),
+        head: { appendChild: (element: (typeof styles)[number]) => styles.push(element) },
+      },
+    });
+    runInContext(`const style = 'page style';\n${listener}\n${listener}`, context);
+
+    expect(runInContext('style', context)).toBe('page style');
+    expect(styles).toEqual([
+      {
+        tag: 'style',
+        id: 'maic-widget-action-styles',
+        textContent: expect.stringContaining('@keyframes pulse-highlight'),
+      },
+    ]);
+  },
+);
+
 it('shares diagram step state across classic scripts for narration and controls', () => {
   const listener = javascriptExamples('../templates/diagram-content/system.md').find((source) =>
     source.includes("case 'REVEAL_ELEMENT'"),
@@ -16,6 +46,7 @@ it('shares diagram step state across classic scripts for narration and controls'
   const context = createContext({
     document: {
       createElement: () => ({}),
+      getElementById: () => null,
       head: { appendChild: () => {} },
       querySelector: () => null,
     },
@@ -62,24 +93,60 @@ it('runs the 3D listener with scene-local state and the platform message fields'
   expect(listener).toBeDefined();
 
   const setPosition = vi.fn();
+  const setScale = vi.fn();
   const setEmissive = vi.fn();
-  const context = createContext({ setPosition, setEmissive });
+  const updateControls = vi.fn();
+  const render = vi.fn();
+  const canvas = {
+    style: { outline: '' },
+    removeAttribute: vi.fn(),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 375, height: 667 }),
+  };
+  const notes: Array<{ textContent: string }> = [];
+  const context = createContext({
+    setPosition,
+    setScale,
+    setEmissive,
+    updateControls,
+    render,
+    document: {
+      querySelector: (selector: string) => (selector === '#canvas-container' ? canvas : null),
+      createElement: () => ({ textContent: '', style: { cssText: '' }, remove: vi.fn() }),
+      body: { appendChild: (note: { textContent: string }) => notes.push(note) },
+    },
+    setTimeout: () => {},
+  });
   runInContext(
     `const window = {
        addEventListener(type, listener) { this[type] = listener; }
      };
      function initScene() {
        const camera = { position: { set: setPosition } };
-       const objects = { '#earth': [{ material: { emissive: { set: setEmissive } } }] };
+       const controls = { update: updateControls };
+       const renderer = { render };
+       const scene = {};
+       const objects = {
+         '#earth': [{ material: { emissive: { set: setEmissive } } }],
+         cellGroup: { scale: { setScalar: setScale } },
+       };
        ${listener}
      }
      initScene();
-     window.message({ data: { type: 'SET_WIDGET_STATE', state: { cameraPosition: [1, 2, 3] } } });
-     window.message({ data: { type: 'HIGHLIGHT_ELEMENT', target: '#earth' } });`,
+     window.message({ data: { type: 'SET_WIDGET_STATE', state: { cameraPosition: [1, 2, 3], scale: 2 } } });
+     window.message({ data: { type: 'HIGHLIGHT_ELEMENT', target: '#earth' } });
+     window.message({ data: { type: 'HIGHLIGHT_ELEMENT', target: '#canvas-container' } });
+     window.message({ data: { type: 'ANNOTATE_ELEMENT', target: '#canvas-container', content: 'Orbit' } });
+     window.message({ data: { type: 'REVEAL_ELEMENT', target: '#canvas-container' } });`,
     context,
   );
   expect(setPosition).toHaveBeenCalledWith(1, 2, 3);
+  expect(setScale).toHaveBeenCalledWith(2);
+  expect(updateControls).toHaveBeenCalledOnce();
+  expect(render).toHaveBeenCalledTimes(2);
   expect(setEmissive).toHaveBeenCalledWith(0xffff00);
+  expect(canvas.style.outline).toBe('3px solid #a78bfa');
+  expect(notes.map((note) => note.textContent)).toEqual(['Orbit']);
+  expect(canvas.removeAttribute).toHaveBeenCalledWith('hidden');
 });
 
 it('executes the canonical projection on initial render, update, reset, and timer paths', async () => {

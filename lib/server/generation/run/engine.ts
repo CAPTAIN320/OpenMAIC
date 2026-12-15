@@ -41,7 +41,7 @@
  * owner-bound document store); a worker executing it loses its lease.
  */
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
-import { audioFailureKind } from '@/lib/audio/provider-error';
+import { audioFailureKind, isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { isAbortError } from '@openmaic/generation';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
@@ -124,6 +124,7 @@ import {
   type RouteRetryOptions,
 } from './retry';
 import { STEP_DEADLINES_MS, withDeadline } from './deadline';
+import { generationRunConfig } from './config';
 import { runFailureCode, type RunFailureCode } from './failure-code';
 import { reportCommittedRunEvents } from './hook-events';
 import type { RunMaterialImage, RunStepServices } from './services';
@@ -510,25 +511,29 @@ async function executeClaimedRun(
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
       () =>
-        withDeadline(stepId, STEP_DEADLINES_MS.sceneContent, contentSignal, (callSignal) =>
-          services.sceneContent(
-            owner,
-            {
-              outline: outlines[sceneIndex]!,
-              ...materialImages(),
-              agents: agents().agents.agents,
-              languageDirective,
-              // The first scene is generated with the session's requirements;
-              // the classroom generates the rest with the task-engine flag only.
-              requirements:
-                sceneIndex === 0
-                  ? runRequirements(input, research?.webSearch === true)
-                  : taskEngineMode
-                    ? ({ taskEngineMode: true } as UserRequirements)
-                    : undefined,
-            },
-            { log, signal: callSignal },
-          ),
+        withDeadline(
+          stepId,
+          generationRunConfig().sceneContentDeadlineMs,
+          contentSignal,
+          (callSignal) =>
+            services.sceneContent(
+              owner,
+              {
+                outline: outlines[sceneIndex]!,
+                ...materialImages(),
+                agents: agents().agents.agents,
+                languageDirective,
+                // The first scene is generated with the session's requirements;
+                // the classroom generates the rest with the task-engine flag only.
+                requirements:
+                  sceneIndex === 0
+                    ? runRequirements(input, research?.webSearch === true)
+                    : taskEngineMode
+                      ? ({ taskEngineMode: true } as UserRequirements)
+                      : undefined,
+              },
+              { log, signal: callSignal },
+            ),
         ),
       retryOptions(stepId, sceneIndex, 500, contentSignal),
     );
@@ -1008,7 +1013,6 @@ async function executeClaimedRun(
     const narrate = async (
       action: SpeechAction,
       override?: ResolvedVoice,
-      hops = 0,
     ): Promise<string | null> => {
       const chosen = clipVoice({
         target,
@@ -1049,21 +1053,17 @@ async function executeClaimedRun(
         );
       } catch (error) {
         // The bound voice's clone is gone: one retry with a different voice.
-        if (
-          errorCode(error) === 'QWEN_VC_VOICE_NOT_FOUND' &&
-          bound &&
-          hops < 1 &&
-          voiceBindingKey(voice) === voiceBindingKey(bound)
-        ) {
-          unavailableBindings.add(voiceBindingKey(bound));
+        if (isVoiceUnavailableCode(errorCode(error)) && bound) {
+          unavailableBindings.add(voiceBindingKey(voice));
           const retryVoice = clipVoiceAfterMissingClone({
             target,
             bound,
             globalVoice,
             failed: voice,
             usedFallbackVoice: !!override,
+            unavailable: unavailableBindings,
           });
-          if (retryVoice) return narrate(action, retryVoice, hops + 1);
+          if (retryVoice) return narrate(action, retryVoice);
         }
         throw error;
       }

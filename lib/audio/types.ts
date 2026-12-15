@@ -120,6 +120,19 @@ export interface TTSProviderConfig {
   id: TTSProviderId;
   name: string;
   requiresApiKey: boolean;
+  /** The provider can list cloud voices when the caller supplies the account. */
+  supportsAccountVoices?: boolean;
+  /** The provider's paginated account voice listing includes every playable saved voice. */
+  accountVoiceCatalogueComplete?: boolean;
+  /** Explicit deployment or workspace `voices` catalogues exclude locally saved clones. */
+  configuredCatalogueExcludesSavedVoices?: boolean;
+  /**
+   * Preserve deployment-scoped roster bindings that cannot be rediscovered from a personal
+   * catalogue or recognized by voice-ID prefix, unless an explicit `voices` list restricts them.
+   */
+  allowUnverifiedDeploymentRosterVoices?: boolean;
+  /** Retry a rejected voice when workspace settings are reloaded, even if masked credentials look identical. */
+  scopeVoiceRejectionsToSettings?: boolean;
   defaultBaseUrl?: string;
   icon?: string;
   /**
@@ -175,6 +188,8 @@ export interface TTSSpeaker {
  * TTS Model Configuration for API calls
  */
 export interface TTSModelConfig {
+  /** Recover one timed-out connection when synthesizing a resumable narration segment. */
+  retryConnectTimeout?: boolean;
   providerId: TTSProviderId;
   modelId?: string;
   apiKey?: string;
@@ -300,4 +315,10 @@ export interface ConfiguredTTSVoice {
   name: string;
   language?: string;
   gender?: 'male' | 'female' | 'neutral';
+}
+
+export interface AccountVoice extends ConfiguredTTSVoice {
+  kind: 'system' | 'clone' | 'designed';
+  /** A provider can restrict deletion further than the account or voice kind. */
+  canDeleteRemote?: boolean;
 }

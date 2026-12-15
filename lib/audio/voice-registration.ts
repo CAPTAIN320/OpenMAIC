@@ -3,13 +3,15 @@
  *
  * The "auto voice" timbre-stability pattern — synthesize a voice-design once,
  * register it, then reference it by id — is not VoxCPM-specific. Any TTS
- * backend that can register/clone a voice (VoxCPM/vLLM-Omni today; ElevenLabs,
- * MiniMax, Doubao, … later) plugs in by implementing `VoiceRegistrationAdapter`
+ * backend that can register/clone a voice plugs in by implementing `VoiceRegistrationAdapter`
  * and registering it below. Server routes and the client orchestrator dispatch
  * by `providerId` and never name a concrete provider.
  */
 
 import type { VoiceDesign } from '@/lib/audio/voice-design';
+import type { AccountVoice } from '@/lib/audio/types';
+import { elevenlabsVoiceRegistrationAdapter } from '@/lib/audio/elevenlabs-voice-registration';
+import { minimaxVoiceRegistrationAdapter } from '@/lib/audio/minimax-voice-registration';
 import { qwenVoiceCloneRegistrationAdapter } from '@/lib/audio/qwen-voice-clone-registration';
 import { voxcpmVoiceRegistrationAdapter } from '@/lib/audio/voxcpm-registration';
 
@@ -31,6 +33,8 @@ export interface VoiceRegistrationConfig {
 }
 
 export interface VoiceRegistrationAdapter {
+  /** Speech voices that the caller's provider account can use. */
+  listVoices?(cfg: VoiceRegistrationConfig, signal?: AbortSignal): Promise<AccountVoice[]>;
   /** Provider wire name used for enrollment identity; omitted adapters send the name unchanged. */
   normalizeRegistrationName?(name: string): string;
   /** Minimum reference duration in seconds; omitted adapters use the shared minimum. */
@@ -72,7 +76,12 @@ export interface VoiceRegistrationAdapter {
     signal?: AbortSignal,
   ): Promise<string>;
   /** Delete a provider-side registered voice, when supported. */
-  deleteVoice?(cfg: VoiceRegistrationConfig, voiceId: string, signal?: AbortSignal): Promise<void>;
+  deleteVoice?(
+    cfg: VoiceRegistrationConfig,
+    voiceId: string,
+    signal?: AbortSignal,
+    kind?: Exclude<AccountVoice['kind'], 'system'>,
+  ): Promise<void>;
   /** Synthesize the voice design once into a reference clip. */
   bootstrapReferenceClip(
     cfg: VoiceRegistrationConfig,
@@ -83,6 +92,8 @@ export interface VoiceRegistrationAdapter {
 
 /** providerId → adapter. The only seam to touch when adding a provider. */
 const VOICE_REGISTRATION_ADAPTERS: Record<string, VoiceRegistrationAdapter> = {
+  'elevenlabs-tts': elevenlabsVoiceRegistrationAdapter,
+  'minimax-tts': minimaxVoiceRegistrationAdapter,
   'qwen-tts': qwenVoiceCloneRegistrationAdapter,
   'voxcpm-tts': voxcpmVoiceRegistrationAdapter,
 };

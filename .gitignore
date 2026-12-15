@@ -5,6 +5,7 @@
 CLAUDE.local.md
 .claude
 .superpowers
+.codegraph/
 
 # dependencies
 /node_modules
@@ -35,8 +36,6 @@ CLAUDE.local.md
 /build
 /dist
 
-# generated: synced from packages/@openmaic/importer/dist for runtime URL import
-/public/vendor/maic-importer
 /public/vendor/standalone-player
 
 # misc

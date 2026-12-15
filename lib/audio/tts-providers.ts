@@ -94,7 +94,10 @@
  * - URL-based: For providers returning audio URL (download in second step)
  */
 
+import 'server-only';
+
 import type { TTSModelConfig } from './types';
+import { TTSVoiceUnavailableError } from './provider-error';
 import { isCustomTTSProvider } from './types';
 import {
   isQwenCloneVoice,
@@ -121,6 +124,7 @@ import {
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { pcmS16leMonoToWav } from './pcm-wav';
+import { minimaxEndpoint, minimaxStatusCode } from './minimax';
 import {
   DEEPSEEK_TOOLS_DEFAULT_BASE_URL,
   deepseekToolsEndpoint,
@@ -135,11 +139,14 @@ const log = createLogger('TTSProviders');
  * provider, the operator policy for an unmanaged provider's default endpoint.
  */
 function ttsFetch(
-  target: AudioEndpointTarget | undefined,
+  target: (AudioEndpointTarget & Pick<TTSModelConfig, 'retryConnectTimeout'>) | undefined,
   url: string,
   init: RequestInit,
 ): Promise<Response> {
-  return audioProviderFetch(url, init, audioEndpointPolicy(target));
+  return audioProviderFetch(url, init, {
+    ...audioEndpointPolicy(target),
+    ...(target?.retryConnectTimeout && { retryConnectTimeout: true }),
+  });
 }
 
 /**
@@ -1091,15 +1098,6 @@ const MINIMAX_RATE_LIMIT_STATUS_CODES = new Set([1002, 1039, 1041, 2045]);
  */
 const MINIMAX_QUOTA_STATUS_CODES = new Set([1008, 2056]);
 
-function minimaxStatusCode(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
 /** The `base_resp.status_code` of a MiniMax error response body, if it has one. */
 function minimaxBodyStatusCode(body: string): number | undefined {
   try {
@@ -1110,11 +1108,15 @@ function minimaxBodyStatusCode(body: string): number | undefined {
   }
 }
 
-/** A MiniMax quota code as the provider-neutral quota error; undefined for any other code. */
-function minimaxQuotaError(
+/** Translate MiniMax business codes at the adapter boundary (T2A v2). */
+function minimaxSynthesisRefusal(
   statusCode: number | undefined,
   message: string,
-): ProviderQuotaExhaustedError | undefined {
+): Error | undefined {
+  // Invalid synthesis voice_id, no access to this voice_id, or voice_id not found.
+  if (statusCode === 20132 || statusCode === 2042 || statusCode === 2054) {
+    return new TTSVoiceUnavailableError();
+  }
   return statusCode !== undefined && MINIMAX_QUOTA_STATUS_CODES.has(statusCode)
     ? new ProviderQuotaExhaustedError('MiniMax', message)
     : undefined;
@@ -1142,7 +1144,7 @@ function throwIfMiniMaxBaseRespFailed(
   }
 
   const message = `MiniMax TTS API error (${statusCode}): ${statusMsg}`;
-  throw minimaxQuotaError(statusCode, message) ?? new Error(message);
+  throw minimaxSynthesisRefusal(statusCode, message) ?? new Error(message);
 }
 
 /**
@@ -1153,11 +1155,8 @@ async function generateMiniMaxTTS(
   text: string,
   signal: AbortSignal,
 ): Promise<TTSGenerationResult> {
-  const baseUrl = (config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '').replace(
-    /\/$/,
-    '',
-  );
-  const response = await ttsFetch(config, `${baseUrl}/v1/t2a_v2`, {
+  const baseUrl = config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '';
+  const response = await ttsFetch(config, minimaxEndpoint(baseUrl, 't2a_v2').href, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
@@ -1191,14 +1190,14 @@ async function generateMiniMaxTTS(
     const message = `MiniMax TTS API error: ${errorText}`;
     // A quota code in the body says what the HTTP status does not; an HTTP 429
     // keeps its rate-limit type and carries the quota error as its cause.
-    const quota = minimaxQuotaError(minimaxBodyStatusCode(errorText), message);
+    const refusal = minimaxSynthesisRefusal(minimaxBodyStatusCode(errorText), message);
     throwIfTtsRateLimited(
       'MiniMax',
       response.status,
       response.headers?.get('retry-after'),
-      quota ? { cause: quota } : undefined,
+      refusal instanceof ProviderQuotaExhaustedError ? { cause: refusal } : undefined,
     );
-    throw quota ?? new Error(message);
+    throw refusal ?? new Error(message);
   }
 
   const data = await response.json();
@@ -1370,6 +1369,14 @@ async function generateElevenLabsTTS(
   if (!response.ok) {
     throwIfTtsRateLimited('ElevenLabs', response.status, response.headers?.get('retry-after'));
     const errorText = await response.text().catch(() => response.statusText);
+    let code: unknown;
+    try {
+      const detail = JSON.parse(errorText)?.detail;
+      code = detail?.code ?? detail?.status;
+    } catch {
+      // A gateway may send a plain-text error.
+    }
+    if (code === 'voice_not_found') throw new TTSVoiceUnavailableError();
     throw new Error(`ElevenLabs TTS API error: ${errorText || response.statusText}`);
   }
 
@@ -1378,6 +1385,29 @@ async function generateElevenLabsTTS(
 
 // Re-export from constants for convenience
 export { getAllTTSProviders, getTTSProvider, getTTSVoices } from './constants';
+
+// Doubao shares business codes between speaker refusals, rate limits, and service errors.
+// Only the provider's explicit speaker messages identify a binding that can be replaced.
+function doubaoRefusedSpeaker(message: unknown): boolean {
+  if (typeof message !== 'string') return false;
+  switch (message.trim().toLowerCase()) {
+    case 'speaker not found':
+    case '[invalid argument] speaker not found':
+    case 'speaker permission denied: get resource id: access denied':
+    case 'resource id is mismatched with speaker related resource':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function doubaoHttpErrorMessage(body: string): unknown {
+  try {
+    return JSON.parse(body)?.message;
+  } catch {
+    return body;
+  }
+}
 
 /**
  * Doubao TTS 2.0 implementation (Volcengine Seed-TTS 2.0).
@@ -1451,18 +1481,22 @@ async function generateDoubaoTTS(
   if (!response.ok) {
     throwIfTtsRateLimited('Doubao', response.status, response.headers?.get('retry-after'));
     const errorText = await response.text().catch(() => response.statusText);
+    if (doubaoRefusedSpeaker(doubaoHttpErrorMessage(errorText))) {
+      throw new TTSVoiceUnavailableError();
+    }
     throw new Error(`Doubao TTS API error (${response.status}): ${errorText}`);
   }
 
   const responseText = await response.text();
   const audioChunks: Uint8Array[] = [];
+  let completed = false;
 
   // Doubao streams a run of concatenated JSON objects with no delimiter. Split
   // them string-aware (see splitConcatenatedJsonObjects) — a naive `{`/`}` depth
   // counter miscounts braces that appear inside a string value (e.g. an error
   // `message` containing `}`), which corrupts the object boundaries.
   for (const objectText of splitConcatenatedJsonObjects(responseText)) {
-    let chunk: { code: number; message?: string; data?: string };
+    let chunk: { code: number; message?: string; data?: string; usage?: { text_words?: number } };
     try {
       chunk = JSON.parse(objectText);
     } catch {
@@ -1471,9 +1505,17 @@ async function generateDoubaoTTS(
 
     if (chunk.code === 0 && chunk.data) {
       audioChunks.push(new Uint8Array(Buffer.from(chunk.data, 'base64')));
+      // The single-object HTTP response can carry the audio and final usage together.
+      // A complete first frame followed by a truncated second frame is still a stream.
+      const words = chunk.usage?.text_words;
+      if (typeof words === 'number' && Number.isSafeInteger(words) && words >= 0) {
+        completed = objectText === responseText.trim();
+      }
     } else if (chunk.code === 20000000) {
+      completed = true;
       break;
     } else if (chunk.code && chunk.code !== 0) {
+      if (doubaoRefusedSpeaker(chunk.message)) throw new TTSVoiceUnavailableError();
       if (chunk.code === 45000000 || chunk.code === 45000292) {
         throw new TTSRateLimitError('doubao-tts', chunk.message || 'concurrency quota exceeded');
       }
@@ -1483,6 +1525,9 @@ async function generateDoubaoTTS(
 
   if (audioChunks.length === 0) {
     throw new Error('Doubao TTS: no audio data received');
+  }
+  if (!completed) {
+    throw new TTSInvalidResponseError('doubao-tts', 'Doubao TTS: incomplete synthesis response');
   }
 
   const totalLength = audioChunks.reduce((sum, c) => sum + c.length, 0);
