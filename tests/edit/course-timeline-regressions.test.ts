@@ -58,7 +58,7 @@ function slide(id: string, text: string, order = 1): Scene {
     type: 'slide',
     title: id,
     order,
-    content: { type: 'slide', schemaVersion: 1, canvas },
+    content: { type: 'slide', schemaVersion: 2, canvas },
     actions: [],
     createdAt: 1,
     updatedAt: 1,

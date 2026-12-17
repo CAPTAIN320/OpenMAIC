@@ -31,7 +31,7 @@ function slideWithHtml(id: string, html: string): Scene {
     order: 1,
     content: {
       type: 'slide',
-      schemaVersion: 1,
+      schemaVersion: 2,
       canvas: {
         id: 'c',
         viewportSize: 1000,

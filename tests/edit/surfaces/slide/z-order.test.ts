@@ -16,7 +16,7 @@ function seedSlide(elements: unknown[]) {
         type: 'slide',
         title: 'Page',
         order: 1,
-        content: { type: 'slide', schemaVersion: 1, canvas: { id: 's', elements } },
+        content: { type: 'slide', schemaVersion: 2, canvas: { id: 's', elements } },
       } as any,
     ],
     currentSceneId: 'scene-test',

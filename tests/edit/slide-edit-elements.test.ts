@@ -18,7 +18,7 @@ describe('slide edit element factories', () => {
       id: 'text-1',
       type: 'text',
       content: '<p>New text</p>',
-      defaultFontName: 'Inter',
+      defaultFontName: 'Open Sans',
       defaultColor: '#111827',
       lineHeight: 1.4,
     });
@@ -136,7 +136,7 @@ describe('slide edit element factories', () => {
       top: 65,
       width: 300,
       height: 60,
-      defaultFontName: 'Inter',
+      defaultFontName: 'Open Sans',
       defaultColor: '#333',
       content: '<p style="text-align: center"><br></p>',
     });

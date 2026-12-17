@@ -27,7 +27,7 @@ function slide(id: string, textId = `t-${id}`, content = '<p>Hello</p>'): Scene 
     type: 'slide',
     title: id,
     order: 1,
-    content: { type: 'slide', schemaVersion: 1, canvas },
+    content: { type: 'slide', schemaVersion: 2, canvas },
     actions: [],
     createdAt: 1,
     updatedAt: 1,

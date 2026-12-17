@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CURRENT_SLIDE_CONTENT_SCHEMA_VERSION } from '@/lib/edit/slide-schema';
 import { toRuntimeSlideContent, planRegenerateApply } from '@/lib/agent/client/apply-regenerate';
 import type { GeneratedSlideContent } from '@/lib/types/generation';
 import type { Scene, SceneContent } from '@/lib/types/stage';
@@ -56,7 +57,7 @@ describe('toRuntimeSlideContent', () => {
     expect(rt.canvas.id).toBeTruthy();
     // schemaVersion lives at the SlideContent top level (sibling of canvas),
     // not inside the canvas object — matching slide-defaults / migrateSlideContent.
-    expect(rt.schemaVersion).toBe(1);
+    expect(rt.schemaVersion).toBe(CURRENT_SLIDE_CONTENT_SCHEMA_VERSION);
     expect(rt.canvas.schemaVersion).toBeUndefined();
   });
 

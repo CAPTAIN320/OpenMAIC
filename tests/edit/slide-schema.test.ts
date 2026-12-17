@@ -101,18 +101,137 @@ describe('migrateSlideContent', () => {
     expect(twice).toEqual(once);
   });
 
-  it('preserves canvas data byte-for-byte', () => {
+  it('keeps the canvas reference when no font change is needed', () => {
     const canvas = makeSlide();
+    canvas.theme.fontName = 'Open Sans';
     const input: SlideContent = { type: 'slide', canvas };
     const out = migrateSlideContent(input);
     expect(out.canvas).toBe(canvas);
   });
 
   it('does not downgrade content written with a future schemaVersion', () => {
-    // A newer client writes v2; this v1 client should leave it intact
+    // A newer client writes a later version; this client should leave it intact
     // rather than silently truncating the schema down to v1.
     const future = makeSlideContent({ schemaVersion: CURRENT_SLIDE_CONTENT_SCHEMA_VERSION + 1 });
     expect(migrateSlideContent(future)).toBe(future);
+  });
+});
+
+function asEl(el: Record<string, unknown>): Slide['elements'][number] {
+  return el as unknown as Slide['elements'][number];
+}
+
+function legacyFontContent(schemaVersion?: number): SlideContent {
+  const canvas = makeSlide();
+  canvas.theme.fontName = 'Arial';
+  canvas.elements = [
+    asEl({ id: 't1', type: 'text', defaultFontName: 'Microsoft YaHei', content: '<p>a</p>' }),
+    asEl({ id: 't2', type: 'text', defaultFontName: '', content: '<p>b</p>' }),
+    asEl({
+      id: 's1',
+      type: 'shape',
+      text: { content: '<p>c</p>', defaultFontName: 'Times New Roman', align: 'middle' },
+    }),
+    asEl({ id: 's2', type: 'shape' }),
+    asEl({
+      id: 'tb1',
+      type: 'table',
+      data: [
+        [
+          { id: 'c1', colspan: 1, rowspan: 1, text: 'x', style: { fontname: 'Calibri', bold: true } },
+          { id: 'c2', colspan: 1, rowspan: 1, text: 'y', style: { bold: true } },
+          { id: 'c3', colspan: 1, rowspan: 1, text: 'z' },
+        ],
+      ],
+    }),
+  ];
+  return { type: 'slide', canvas, ...(schemaVersion === undefined ? {} : { schemaVersion }) };
+}
+
+type LooseEl = {
+  id: string;
+  defaultFontName?: string;
+  text?: { defaultFontName?: string };
+  data?: { style?: { fontname?: string } }[][];
+};
+
+describe('migrateSlideContent font migration (v1 -> v2)', () => {
+  it('bumps the current schema version to 2', () => {
+    expect(CURRENT_SLIDE_CONTENT_SCHEMA_VERSION).toBe(2);
+  });
+
+  it.each([undefined, 1])('moves theme and elements to Open Sans from version %s', (version) => {
+    const out = migrateSlideContent(legacyFontContent(version));
+    expect(out.schemaVersion).toBe(2);
+    expect(out.canvas.theme.fontName).toBe('Open Sans');
+    const els = out.canvas.elements as unknown as LooseEl[];
+    expect(els[0].defaultFontName).toBe('');
+    expect(els[1].defaultFontName).toBe('');
+    expect(els[2].text?.defaultFontName).toBe('');
+    expect('text' in els[3]).toBe(false);
+    const cells = els[4].data![0];
+    expect(cells[0].style?.fontname).toBe('Open Sans');
+    expect((cells[0].style as { bold?: boolean }).bold).toBe(true);
+    expect(cells[1].style?.fontname).toBeUndefined();
+    expect(cells[2].style).toBeUndefined();
+  });
+
+  it('does not mutate its input', () => {
+    const input = legacyFontContent();
+    const snapshot = JSON.parse(JSON.stringify(input));
+    migrateSlideContent(input);
+    expect(input).toEqual(snapshot);
+  });
+
+  it('is idempotent', () => {
+    const once = migrateSlideContent(legacyFontContent());
+    expect(migrateSlideContent(once)).toBe(once);
+    // Even if re-run on a v1-stamped copy, the result is unchanged.
+    expect(migrateSlideContent({ ...once, schemaVersion: 1 })).toEqual(once);
+  });
+
+  it('leaves v2 content untouched, including explicit fonts the user chose', () => {
+    const content = legacyFontContent(2);
+    expect(migrateSlideContent(content)).toBe(content);
+  });
+
+  it('does not create a theme when none exists', () => {
+    const canvas = { ...makeSlide(), elements: [] } as unknown as Record<string, unknown>;
+    delete canvas.theme;
+    const out = migrateSlideContent({ type: 'slide', canvas: canvas as unknown as Slide });
+    expect('theme' in out.canvas).toBe(false);
+  });
+
+  it('handles missing and malformed fields defensively', () => {
+    const canvas = makeSlide();
+    (canvas as unknown as Record<string, unknown>).elements = undefined;
+    expect(() => migrateSlideContent({ type: 'slide', canvas })).not.toThrow();
+    const weird = makeSlide();
+    weird.elements = [
+      null,
+      'x',
+      asEl({ id: 'a', type: 'shape', text: null }),
+      asEl({ id: 'b', type: 'table', data: [null, [null, { id: 'c' }]] }),
+    ] as unknown as Slide['elements'];
+    expect(() => migrateSlideContent({ type: 'slide', canvas: weird })).not.toThrow();
+  });
+});
+
+describe('migrateScene whiteboards', () => {
+  it('migrates scene-level whiteboards alongside slide content without mutating input', () => {
+    const wb = {
+      id: 'wb1',
+      viewportSize: 1000,
+      viewportRatio: 0.5625,
+      elements: [asEl({ id: 'w1', type: 'text', defaultFontName: 'Arial', content: '' })],
+    };
+    const scene = makeSlideScene({ whiteboards: [wb] } as Partial<Scene>);
+    const snapshot = JSON.parse(JSON.stringify(scene));
+    const out = migrateScene(scene);
+    expect(scene).toEqual(snapshot);
+    const outWb = out.whiteboards![0];
+    expect((outWb.elements[0] as unknown as LooseEl).defaultFontName).toBe('');
+    expect('theme' in outWb).toBe(false);
   });
 });
 
