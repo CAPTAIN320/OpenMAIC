@@ -14,7 +14,7 @@ export const shareImageSize = [reportShareLayout.width, reportShareLayout.height
 // self-hosted file (`@openmaic/renderer/picker-fonts.css`), and the load below
 // would wait for that download, even for text with no Chinese in it. System
 // CJK faces render the card at once.
-const primaryFont = '"Inter Variable", system-ui, sans-serif';
+const primaryFont = '"Open Sans", system-ui, sans-serif';
 const fallbackFont = 'system-ui, sans-serif';
 async function loadImage(src: string) {
   const img = new Image();

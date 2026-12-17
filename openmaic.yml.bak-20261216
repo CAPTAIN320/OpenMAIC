@@ -1,0 +1,120 @@
+# =============================================================================
+# openmaic.yml: LiteLLM is the ONLY provider for every AI capability.
+#
+# LiteLLM runs on the host at http://localhost:4000/v1 (key in .env.local as
+# LITELLM_API_KEY). Under `pnpm dev` / `pnpm start` use that URL.
+# If OpenMAIC runs in Docker, set LITELLM_BASE_URL in .env.local to
+#   http://host.docker.internal:4000/v1
+# Model ids below must match `model_name` in
+#   ~/github/scripts-rakuten/litellm/litellm-config.yaml
+# `models` is an authorization allowlist (plus the slot models), so list every
+# model users should be able to pick in the web settings.
+# =============================================================================
+
+providers:
+  # --- Chat (any OpenAI-compatible /chat/completions endpoint) ---------------
+  litellm:
+    preset: openai-compatible
+    baseUrl: ${LITELLM_BASE_URL}
+    apiKey: ${LITELLM_API_KEY}
+    models:
+      - claude-sonnet-5.5
+      - claude-haiku-5.5
+      - gpt-6.2-sol
+      - gpt-6.1-terra
+      - gpt-6-luna
+      - gpt-5.4
+      - gemini-4-argon
+      - gemini-4-argon-long
+      - GLM-5.3
+
+  # --- Text to speech (POST {baseUrl}/audio/speech) ---------------------------
+  litellm-tts:
+    preset: openai-tts
+    baseUrl: ${LITELLM_BASE_URL}
+    apiKey: ${LITELLM_API_KEY}
+    models: [gpt-4o-mini-tts]
+
+  # --- Speech recognition (POST {baseUrl}/audio/transcriptions) ---------------
+  litellm-asr:
+    preset: openai-whisper
+    baseUrl: ${LITELLM_BASE_URL}
+    apiKey: ${LITELLM_API_KEY}
+    models: [gpt-4o-transcribe]
+
+  # --- Image generation (POST {baseUrl}/images/generations) -------------------
+  litellm-image:
+    preset: openai-image
+    baseUrl: ${LITELLM_BASE_URL}
+    apiKey: ${LITELLM_API_KEY}
+    models: [gpt-image-2, gpt-image-1-mini]
+
+  # --- Document / image parsing ------------------------------------------------
+  # OpenMAIC has no preset for "an OpenAI-compatible vision model", so the
+  # `deepseek-ocr` preset (POST {baseUrl}/tools/ocr) is pointed at a local shim
+  # that implements that endpoint with LiteLLM vision models:
+  #   ~/github/openmaic-docparse-shim/server.mjs  (127.0.0.1:4010)
+  # The shim forwards this apiKey (the LiteLLM key) to LiteLLM; nothing is sent
+  # to DeepSeek. It handles images, .docx and PDFs (OCR only for scanned pages).
+  # Vision model is set by SHIM_VISION_MODEL (default claude-haiku-5.5).
+  litellm-docparse:
+    preset: deepseek-ocr
+    baseUrl: http://127.0.0.1:4010/v1
+    apiKey: ${LITELLM_API_KEY}
+
+slots:
+  # Default chat model; every chat slot without its own assignment follows it.
+  # `thinking: { mode: default }` on purpose: OpenMAIC does not know these
+  # model ids, and when a thinking mode is *stated* (or absent on the Pi
+  # classroom route, which then forces `disabled`) it adds a vLLM-style
+  # `chat_template_kwargs` body field that Claude and GPT reject through
+  # LiteLLM ("Extra inputs are not permitted"). `default` states no mode, so
+  # nothing is injected and each model keeps LiteLLM's own thinking settings.
+  llm:
+    model: litellm:claude-sonnet-5.5
+    fallback: litellm:gpt-6.1-terra
+    thinking: { mode: default }
+
+  # Lighter, latency-sensitive steps run on the faster model.
+  course.research:
+    model: litellm:claude-haiku-5.5
+    fallback: litellm:gpt-6.1-terra
+    thinking: { mode: default }
+  course.agents:
+    model: litellm:claude-haiku-5.5
+    fallback: litellm:gpt-6.1-terra
+    thinking: { mode: default }
+  material.chapters: litellm:claude-haiku-5.5
+
+  # Workbench agent: needs tool calling; no thinking.effort allowed.
+  agent:
+    model: litellm:claude-sonnet-5.5
+    api: openai-completions
+    thinking: { mode: default }
+  # Titles otherwise default to `{ mode: disabled }` (see note on `llm`).
+  agent.title:
+    model: litellm:claude-haiku-5.5
+    thinking: { mode: default }
+
+  tts: litellm-tts:gpt-4o-mini-tts
+  asr: litellm-asr:gpt-4o-transcribe
+  image: litellm-image:gpt-image-2
+
+  # OpenMAIC has no OpenAI-style (/v1/videos, sora) adapter; its video presets
+  # are seedance, kling, minimax-video, grok-video, happyhorse, openrouter-video.
+  # Off by default.
+  video: null
+
+  # LiteLLM exposes no web-search model, so it is off. (webFetch stays on its
+  # built-in reader, which needs no provider.)
+  webSearch: null
+
+  # Document + image parsing through the local LiteLLM vision shim (see the
+  # litellm-docparse provider above).
+  document: litellm-docparse
+
+# Fix these for everyone so no other provider is used for video/search/docs.
+lock: [video, webSearch, document]
+
+# Users may not add their own providers/keys: LiteLLM is the only provider.
+allowUserKeys: false

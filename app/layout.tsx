@@ -34,6 +34,13 @@ import { ExporterSdkProvider } from '@/lib/export/exporter-sdk-provider';
 //
 // `--font-sans` moves to globals.css since the family no longer comes from
 // next/font's generated class.
+import '@fontsource/open-sans/300.css';
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/400-italic.css';
+import '@fontsource/open-sans/500.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+import '@fontsource/open-sans/700-italic.css';
 import '@fontsource-variable/inter';
 // Every font the slide font picker offers, by the names it writes (see configs/font.ts),
 // on every page: a slide renders its picked font outside the editor too.
