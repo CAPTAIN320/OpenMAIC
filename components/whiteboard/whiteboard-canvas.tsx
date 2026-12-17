@@ -50,7 +50,7 @@ const FALLBACK_THEME: SlideTheme = {
   backgroundColor: '#ffffff',
   themeColors: [],
   fontColor: '#333333',
-  fontName: 'Microsoft YaHei',
+  fontName: 'Open Sans',
 };
 
 type HostSlide = { readonly slideId: string; readonly theme: SlideTheme };

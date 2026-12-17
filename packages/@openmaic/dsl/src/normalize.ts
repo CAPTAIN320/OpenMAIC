@@ -79,7 +79,7 @@ import type {
  */
 export const ELEMENT_DEFAULTS = {
   text: {
-    defaultFontName: 'Microsoft YaHei',
+    defaultFontName: 'Open Sans',
     defaultColor: '#333333',
     content: '',
   },
@@ -92,7 +92,7 @@ export const ELEMENT_DEFAULTS = {
   },
   shapeText: {
     content: '',
-    defaultFontName: 'Microsoft YaHei',
+    defaultFontName: 'Open Sans',
     defaultColor: '#333333',
     align: 'middle',
   },
